@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>agent-collab-desk</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="hotkey" title="切换下一个已结束任务">⌃⌘N</div>
+    <div id="notice" class="notice hidden" role="status"></div>
+    <section>
+      <h2>运行中 <em id="runningCount">0</em></h2>
+      <ul id="runningList"></ul>
+    </section>
+    <section>
+      <h2>已结束 <em id="readyCount">0</em></h2>
+      <ul id="readyList"></ul>
+    </section>
+    <script src="/app.js"></script>
+  </body>
+</html>

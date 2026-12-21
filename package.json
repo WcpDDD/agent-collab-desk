@@ -1,0 +1,25 @@
+{
+  "name": "agent-collab-desk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent 并行人机协作工作台：运行中与就绪队列，避免多会话互相打断。",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/app.ts",
+    "start:server": "tsx src/server-only.ts",
+    "demo": "tsx src/demo.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:dmg": "zsh scripts/build-dmg.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
