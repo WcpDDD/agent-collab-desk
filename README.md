@@ -1,93 +1,109 @@
 # agent-collab-desk
 
-Agent 并行人机协作工作台。人在桌面浮层里同时盯住多个 Agent 会话：运行中的继续跑，结束后进入就绪队列，再用快捷键切到下一个待处理会话。
+**Agent 并行人机协作工作台** —— 在桌面一角看清「谁在跑、谁已就绪」，用一套快捷键从容切换，不让多会话并行变成多线抢注意力。
+
+> 运行中的任务继续后台推进；刚结束的任务进入就绪队列；按 `⌃⌘N` 切到下一个等你处理的会话。
+
+---
 
 ## 背景
 
-现在的 AI 编程助手已经能同时跑多个 Agent 任务，但人机交互还停在“一次盯一个会话”。并行任务一多，就会出现这些问题：
+AI 编程助手已经能同时跑多个 Agent，但人的操作习惯仍像「一次只盯一个聊天窗口」。任务一多，摩擦立刻上来：
 
-- 哪个任务还在跑、哪个已经做完，只能靠人来回翻会话列表。
-- 某个任务结束后，人往往还停在另一个会话里，完成提醒和上下文切换是断开的。
-- Cursor、Antigravity 这类客户端各自有 hook，但没有一个独立工作台把它们收拢到一起。
-- 如果把协作状态写进本地数据库，又会和 Agent 自己的会话状态打架。
+| 痛点 | 具体表现 |
+|------|----------|
+| 状态难一眼看清 | 哪个在跑、哪个已结束，只能靠来回翻各客户端的会话列表 |
+| 完成与切换脱节 | 任务在 A 会话结束，人却正盯着 B 会话，提醒和跳转各管各的 |
+| 多产品各走各路 | Cursor、Antigravity 各有 hook，缺一个中立的工作台统一收口 |
+| 状态不宜落盘 | 协作队列若写进本地库，容易和 Agent 自己的会话数据缠在一起 |
 
-`agent-collab-desk` 做成独立桌面应用，不绑死某一个 Agent 产品。核心只维护内存里的两个队列，具体客户端通过插件接入。
+**agent-collab-desk** 选择做**独立桌面应用**：不绑定单一 Agent 产品，核心只在内存里维护 **运行中** 与 **就绪** 两个队列，具体 IDE/助手通过插件接入。
+
+---
 
 ## 解决的问题
 
-1. **并行任务看不见**：浮层同时列出运行中和已结束会话，不用在多个 Agent 窗口之间来回找。
-2. **完成后容易漏处理**：任务结束会进入就绪队列，并给出提醒。
-3. **切换成本高**：快捷键 `⌃⌘N` 会切到下一个已结束会话，并把它从就绪队列取出。
-4. **多 Agent 无法统一管理**：Cursor / Grok Build 和 Google Antigravity 的任务会出现在同一个工作台里。
-5. **监控接不上正在跑的任务**：插件会注入 hook，同时回看本机已在运行的会话，避免协作台启动前就开始的任务漏掉。
-6. **安装后还要手工配环境**：macOS DMG 安装后会识别本机 Cursor 和 Antigravity 目录，注入 hook，并申请通知等权限。
+1. **并行态势可见** —— 浮层并列展示运行中与已结束会话，少在多个窗口间盲找。
+2. **完成不漏接** —— 任务结束进入就绪队列，并推送系统通知。
+3. **切换更省力** —— `⌃⌘N` 聚焦下一个已结束任务，同时从就绪队列出队。
+4. **多客户端一处管** —— Cursor / Grok Build 与 Google Antigravity 的任务同屏呈现。
+5. **启动前已在跑也不丢** —— 注入 hook，并回补本机已在执行的会话（含 molten 日志 / summaries 库）。
+6. **装好就能用** —— macOS DMG 首次启动自动识别 Cursor / Antigravity 路径，完成 hook 注入与通知权限申请。
+
+---
 
 ## 核心能力
 
-- 桌面角落是一个小浮层，里面只有两个短列表：运行中、已结束。
-- 会话结束后给出提醒。
-- 快捷键 `⌃⌘N` 切换下一个已结束任务：先调用对应插件切会话，再把该任务出队。
-- 核心就是两个队列：`running` 和 `ready`。
-- 队列状态只放内存，进程退出即清空，不写本地数据库或状态文件。
+- **轻量浮层**：屏幕角落两个小列表 —— 运行中、已结束；边框一角标注 `⌃⌘N`。
+- **双队列模型**：`running` / `ready`，状态仅存内存，进程退出即清空（不写协作状态库）。
+- **一键接力**：`⌃⌘N` 先由对应插件切换会话焦点，再将该任务移出就绪队列。
+- **可插拔**：新 Agent 只需实现监控与聚焦两类 hook，即可纳入同一工作台。
 
-插件注入 hook 时会改对应 Agent 自己的 hook 配置，这不属于协作台的队列状态存储。
+> 说明：插件会向各客户端写入 **其自身的** hook 配置（如 `~/.cursor/hooks.json`），这与协作台的内存队列是两套职责，互不替代。
 
-## 插件负责什么
+---
 
-每个插件提供两件事：
+## 内置插件
 
-1. **任务监控 hook**：向对应 Agent 注入 hook，监听任务开始执行和结束执行，并把事件交给核心应用。
-2. **会话切换 hook**：核心决定切到某个会话时，由插件把焦点切到该 Agent 的对应会话。
+每个插件提供：
 
-当前内置：
+1. **任务监控** —— 监听开始 / 结束，向工作台汇报事件。
+2. **会话切换** —— 按工作台指令，把焦点切到目标会话。
 
-- `cursor`：向 Cursor / Grok Build 的 `hooks.json` 注入 `beforeSubmitPrompt`（开始）和 `stop`（结束），并用 `cursor://anysphere.cursor-deeplink/agent?id=...` 切换会话。hook 命令通过独立脚本启动，避免 `hooks.json` 里出现会被客户端注释解析截断的 URL。插件同时跟踪本机正在运行的会话，保证协作台启动时已经在跑的任务也会进入运行中队列。
-- `antigravity`：向 Antigravity 全局 hook 文件 `~/.gemini/config/hooks.json` 注入 `PreInvocation`（开始）和 `Stop`（结束）。`PreInvocation` 只在每轮第一次模型调用时记为开始；`Stop` 在 `fullyIdle` 为 true 时记为结束。插件同时读取 `~/.gemini/antigravity/conversation_summaries.db`，把已经在跑的会话补进运行中队列。当前 Antigravity 没有按会话 ID 聚焦的公开深链。切换时会激活应用，并在系统允许辅助功能时点击侧栏里对应的 `/c/<conversationId>` 会话链接。
-- `mock`：本地演示和测试用。
+| 插件 | 说明 |
+|------|------|
+| **cursor** | 注入 `beforeSubmitPrompt`（开始）与 `stop`（结束）；通过包装脚本调用 hook，避免 `hooks.json` 内 URL 被客户端注释解析截断。会话切换使用 `cursor://anysphere.cursor-deeplink/agent?id=...`。并 tail molten 日志，补录协作台启动前已在跑的会话。 |
+| **antigravity** | 写入 `~/.gemini/config/hooks.json`：`PreInvocation`（仅首轮调用记开始）、`Stop`（`fullyIdle` 时记结束）。轮询 `conversation_summaries.db` 补全运行中列表。无公开按 ID 深链时，通过激活应用 + 辅助功能点击侧栏 `/c/<conversationId>` 链接聚焦。 |
+| **mock** | 本地演示与测试。 |
 
-## 用法
+---
 
-### 本地运行
+## 快速开始
 
-需要 Node.js 20+。macOS 上会拉起原生浮层；其他平台会尝试 Electron。
+### 环境
+
+- **Node.js 20+**
+- **macOS**：原生 Swift 浮层 + 全局快捷键
+- 其他平台：可尝试 Electron 浮层路径
+
+### 开发运行
 
 ```bash
 npm install
 npm start
 ```
 
-启动后会：
+启动流程：
 
-1. 识别本机已安装的 Cursor 和 Antigravity。
-2. 分别注入 hook：Cursor 写到 `~/.cursor/hooks.json`，Antigravity 写到 `~/.gemini/config/hooks.json`。
-3. 在屏幕角落显示浮层。
+1. 探测本机 Cursor、Antigravity 安装位置  
+2. 写入各自 hook 配置  
+3. 拉起角落浮层  
 
-只开核心服务、不拉起浮层：
+仅启动 HTTP 核心（不显示浮层）：
 
 ```bash
 npm run start:server
 ```
 
-演示事件：
+模拟事件：
 
 ```bash
 npm run demo
 ```
 
-### 日常操作
+### 日常使用
 
-- 看浮层：运行中、已结束。
-- 点某一条：切到对应 Agent 会话。
-- 按 `⌃⌘N`：切到下一个已结束任务并出队。
-- 浮层边框右上角有快捷键提示。
+- **浏览**：浮层区分运行中 / 已结束  
+- **点击条目**：跳转到对应 Agent 会话  
+- **`⌃⌘N`**：处理下一个就绪任务（聚焦 + 出队）
 
-### 打包 macOS 安装镜像
+### macOS 安装包
 
 ```bash
 npm run build:dmg
 ```
 
-生成的文件在 `dist/agent-collab-desk.dmg`。把 `Agent Collab Desk.app` 拖进应用程序后打开。不要直接从磁盘镜像里启动。首次打开时，安装配置会识别本机 Cursor 和 Antigravity，分别注入 hook，并申请通知等权限。
+产物：`dist/agent-collab-desk.dmg`。将 **Agent Collab Desk.app** 拖入「应用程序」后打开（请勿从挂载的 DMG 卷内直接运行）。首次启动会引导完成 IDE 识别、hook 注入与权限授权。
 
 ### 测试
 
@@ -95,23 +111,29 @@ npm run build:dmg
 npm test
 ```
 
-## 插件事件接口
+---
 
-其他 Agent 也可以按这个接口接入：
+## HTTP API（自定义插件）
+
+上报任务生命周期：
 
 ```http
 POST /v1/events
+Content-Type: application/json
+
 {
-  "type": "start" | "end",
-  "pluginId": "cursor" | "antigravity",
+  "type": "start",
+  "pluginId": "cursor",
   "sessionId": "conversation-id",
   "title": "可选标题"
 }
 ```
 
-其他接口：
+`type` 可为 `start` 或 `end`；`pluginId` 与内置插件 id 对齐即可扩展。
 
-- `GET /v1/state` 当前两个队列
-- `GET /v1/stream` 浮层订阅
-- `POST /v1/next` 切换下一个就绪任务并出队
-- `POST /v1/focus` 切到指定会话；若它在就绪队列中则出队
+| 方法 | 路径 | 作用 |
+|------|------|------|
+| `GET` | `/v1/state` | 当前双队列快照 |
+| `GET` | `/v1/stream` | 浮层 SSE 订阅 |
+| `POST` | `/v1/next` | 切换下一个就绪任务并出队 |
+| `POST` | `/v1/focus` | 聚焦指定会话；若在就绪队列则同时出队 |
